@@ -10,8 +10,10 @@ namespace ZombieRoad
         public void OnDrag(PointerEventData eventData)
         {
             var gm = GameManager.I;
-            if (gm != null && gm.Squad != null)
-                gm.Squad.Steer(eventData.delta.x * 0.02f);
+            if (gm == null || gm.Squad == null || gm.State != GameState.Playing) return;
+            // A third of the usable width moves the leader across both lanes, independent of DPI.
+            float width = Mathf.Max(1f, Screen.safeArea.width);
+            gm.Squad.Steer(eventData.delta.x / width * 21f);
         }
     }
 
@@ -27,6 +29,7 @@ namespace ZombieRoad
         Image rocketOverlay, freezeOverlay;
         GameObject rocketBtn, freezeBtn;
         Image flashImage;
+        Button rocketAction, freezeAction;
         Coroutine toastCo;
         Coroutine flashCo;
 
@@ -89,6 +92,8 @@ namespace ZombieRoad
                 delegate { if (GameManager.I != null) GameManager.I.Skills.Freeze(); });
             freezeBtn = freezeOverlay.transform.parent.gameObject;
 
+            rocketAction = rocketBtn.GetComponent<Button>();
+            freezeAction = freezeBtn.GetComponent<Button>();
             flashImage = MakeImage(canvas.transform, "Flash", new Color(0f, 0f, 0f, 0f));
             Stretch(flashImage.rectTransform);
             flashImage.raycastTarget = false;
@@ -295,6 +300,9 @@ namespace ZombieRoad
             if (gm == null) return;
             float rf = gm.Skills.RocketFrac;
             float ff = gm.Skills.FreezeFrac;
+            bool available = gm.Skills.CanAssist;
+            rocketAction.interactable = available && rf <= 0;
+            freezeAction.interactable = available && ff <= 0;
             if (rocketOverlay != null)
             {
                 rocketOverlay.fillAmount = rf;

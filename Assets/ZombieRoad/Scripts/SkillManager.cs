@@ -21,11 +21,19 @@ namespace ZombieRoad
             StopAllCoroutines();
         }
 
+        public bool CanAssist
+        {
+            get
+            {
+                var game = GameManager.I;
+                return game != null && game.State == GameState.Playing && game.Combat != null
+                    && game.Combat.Active && !game.Combat.IsBoss;
+            }
+        }
+
         public void FireRocket()
         {
-            var gm = GameManager.I;
-            if (gm == null || gm.State != GameState.Playing || gm.Combat.IsBoss) return;
-            if (Time.time < rocketReadyAt) return;
+            if (!CanAssist || Time.time < rocketReadyAt) return;
             rocketReadyAt = Time.time + rocketCd;
             StartCoroutine(RocketRoutine());
         }
@@ -84,10 +92,8 @@ namespace ZombieRoad
 
         public void Freeze()
         {
+            if (!CanAssist || Time.time < freezeReadyAt) return;
             var gm = GameManager.I;
-            if (gm == null || gm.State != GameState.Playing || gm.Combat.IsBoss) return;
-            if (Time.time < freezeReadyAt) return;
-            if (!gm.Combat.Active) return;
             freezeReadyAt = Time.time + freezeCd;
             gm.Combat.ExtendFrozenWave();
 

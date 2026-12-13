@@ -52,7 +52,7 @@ namespace ZombieRoad
                 int left = GameBalance.Through(before, gate, true);
                 int right = GameBalance.Through(before, gate, false);
                 bool goLeft = TakeBest ? left > right : left < right;
-                Drag(goLeft ? -400 : 400);
+                Drag((goLeft ? -1f : 1f) * Screen.safeArea.width * .4f);
                 while (gm.Squad.LeaderZ < gate.z + .4f && gm.State == GameState.Playing) yield return null;
                 if (gm.State == GameState.Playing)
                     Check(gm.Squad.Count == (goLeft ? left : right), "gate at " + gate.z);
