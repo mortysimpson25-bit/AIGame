@@ -1,3 +1,9 @@
+// Android import runs before the QA pre-export hook. Keep both import and QA ad-free;
+// production Android players and all iOS targets retain the project's SDK selection.
+#if UNITY_ANDROID && (UNITY_EDITOR || DAWN_DEVICE_VERIFICATION)
+#undef GOOGLE_MOBILE_ADS
+#endif
+
 using UnityEngine;
 
 namespace ZombieRoad
