@@ -52,6 +52,16 @@ namespace ZombieRoad
         // Trên device, Shader.Find có thể trả null nếu shader bị strip khỏi build.
         // Material template trong Resources (BaseLit/BaseUnlit) vừa giữ shader khỏi bị strip
         // vừa là fallback an toàn.
+        // Finite palette only; never cache animated colours or mutate these shared assets.
+        static readonly System.Collections.Generic.Dictionary<Color32, Material> inks =
+            new System.Collections.Generic.Dictionary<Color32, Material>();
+        public static Material Ink(Color32 color)
+        {
+            if (!inks.TryGetValue(color, out var ink) || ink == null)
+                inks[color] = ink = Mat(color, true);
+            return ink;
+        }
+
         public static Material Mat(Color c, bool unlit = false)
         {
             Material m = null;
@@ -113,7 +123,7 @@ namespace ZombieRoad
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             var tm = go.AddComponent<TextMesh>();
-            var font = UIFont();
+            var font = FieldCamp.InterfaceFont;
             if (font != null)
             {
                 tm.font = font;

@@ -61,7 +61,7 @@ namespace ZombieRoad
         static readonly RuntimeAnimatorController[] charCtrls = new RuntimeAnimatorController[4];
         static readonly Material[] charMats = new Material[4];
         static readonly string[] charNames = { "zombie_normal", "zombie_runner", "zombie_tank", "zombie_boss" };
-        static readonly float[] charHeights = { 2.0f, 1.75f, 2.2f, 2.6f };
+        static readonly float[] charHeights = { 2.0f, 1.75f, 2.2f, CampaignFraming.BossHeight };
         Animator animator;
         float animSpeed = 1f;
 
@@ -99,13 +99,9 @@ namespace ZombieRoad
             {
                 BuildModelVisual(mapIdx);
                 transform.localScale = Vector3.one * scale;
-                BuildHpBar();
-                if (type == ZombieType.Boss)
-                {
-                    barRoot.localScale = Vector3.one * 1.7f;
-                    barRoot.localPosition = new Vector3(0f, 3.4f, 0f);
-                    barRoot.gameObject.SetActive(true);
-                }
+                // The boss already has a fixed HUD meter. A second world-space bar
+                // would occupy the same region as the safe-area header.
+                if (type != ZombieType.Boss) BuildHpBar();
                 return;
             }
 
@@ -134,10 +130,10 @@ namespace ZombieRoad
                 // Khổng lồ, có sừng và mắt đỏ
                 GameAssets.Prim(PrimitiveType.Capsule, "Body", transform, new Vector3(0f, 1.05f, 0f), new Vector3(1.2f, 1.1f, 1.2f), bodyMat);
                 GameAssets.Prim(PrimitiveType.Sphere, "Head", transform, new Vector3(0f, 2.25f, 0f), Vector3.one * 0.7f, bodyMat);
-                var hornMat = GameAssets.Mat(new Color(0.12f, 0.1f, 0.1f));
+                var hornMat = GameAssets.Ink(DawnUI.Navy);
                 GameAssets.Prim(PrimitiveType.Cube, "HornL", transform, new Vector3(-0.3f, 2.75f, 0f), new Vector3(0.14f, 0.5f, 0.14f), hornMat);
                 GameAssets.Prim(PrimitiveType.Cube, "HornR", transform, new Vector3(0.3f, 2.75f, 0f), new Vector3(0.14f, 0.5f, 0.14f), hornMat);
-                var eyeMat = GameAssets.Mat(new Color(1f, 0.1f, 0.1f), true);
+                var eyeMat = GameAssets.Ink(DawnUI.Coral);
                 GameAssets.Prim(PrimitiveType.Sphere, "EyeL", transform, new Vector3(-0.16f, 2.3f, 0.3f), Vector3.one * 0.14f, eyeMat);
                 GameAssets.Prim(PrimitiveType.Sphere, "EyeR", transform, new Vector3(0.16f, 2.3f, 0.3f), Vector3.one * 0.14f, eyeMat);
                 GameAssets.Prim(PrimitiveType.Cube, "ArmL", transform, new Vector3(-0.55f, 1.5f, 0.55f), new Vector3(0.3f, 0.3f, 0.95f), bodyMat);
@@ -152,15 +148,7 @@ namespace ZombieRoad
             }
 
             transform.localScale = Vector3.one * scale;
-            BuildHpBar();
-
-            // Boss luôn hiện thanh máu to ngay từ đầu
-            if (type == ZombieType.Boss)
-            {
-                barRoot.localScale = Vector3.one * 1.7f;
-                barRoot.localPosition = new Vector3(0f, 3.4f, 0f);
-                barRoot.gameObject.SetActive(true);
-            }
+            if (type != ZombieType.Boss) BuildHpBar();
         }
 
         void BuildModelVisual(int mapIdx)

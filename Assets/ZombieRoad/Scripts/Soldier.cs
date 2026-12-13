@@ -5,9 +5,7 @@ namespace ZombieRoad
     public class Soldier : MonoBehaviour
     {
         public PlayerSquad squad;
-        public bool canShoot = true;
         public Vector2 formationJitter;
-        float fireTimer;
         int builtTier = -1;
         bool isLeader;
         Animator animator;
@@ -50,9 +48,8 @@ namespace ZombieRoad
             go.transform.localPosition = localPos;
             var s = go.AddComponent<Soldier>();
             s.squad = squad;
-            s.fireTimer = Random.value * 0.3f;
             s.formationJitter = new Vector2(Random.Range(-0.28f, 0.28f), Random.Range(-0.32f, 0.32f));
-            s.SetTier(squad.tierIndex);
+            s.SetTier(squad.VisualTier);
             return s;
         }
 
@@ -60,7 +57,8 @@ namespace ZombieRoad
         public void ResetForReuse(int tierIdx)
         {
             formationJitter = new Vector2(Random.Range(-0.28f, 0.28f), Random.Range(-0.32f, 0.32f));
-            fireTimer = Random.value * 0.3f;
+            if (muzzleFlash != null) muzzleFlash.gameObject.SetActive(false);
+            flashTimer = 0;
             if (isLeader) SetLeader(false);
             SetTier(tierIdx);
             if (animator != null)
@@ -76,7 +74,7 @@ namespace ZombieRoad
             isLeader = leader;
             if (leader) formationJitter = Vector2.zero;
             builtTier = -1;
-            SetTier(squad != null ? squad.tierIndex : 0);
+            SetTier(squad != null ? squad.VisualTier : 0);
         }
 
         // Đội đông thì chỉ tốp đầu chạy animation cho nhẹ CPU
@@ -353,33 +351,13 @@ namespace ZombieRoad
                 if (flashTimer <= 0f && muzzleFlash != null) muzzleFlash.gameObject.SetActive(false);
             }
 
-            if (!canShoot || gm.Combat.Active) return;
-
-            WeaponTier tier = squad.Tier;
-            fireTimer -= Time.deltaTime;
-            if (fireTimer > 0f) return;
-
-            fireTimer = 1f / tier.fireRate;
-            Vector3 origin = transform.position + Vector3.up * (tier.robot ? 1.9f : 1.35f);
-            // Hàng sau bắn xa hơn hàng trước để mọi viên đạn cùng chết ở 1 vạch phía trước đội trưởng
-            float range = squad.LeaderZ + squad.CurrentFireRange - transform.position.z;
-
-            for (int i = 0; i < tier.bullets; i++)
-            {
-                Vector3 dir = Vector3.forward;
-                if (tier.bullets > 1)
-                    dir = Quaternion.Euler(0f, (i - (tier.bullets - 1) * 0.5f) * 6f, 0f) * dir;
-                BulletPool.Fire(origin, dir, tier.damage * squad.FirepowerScale, range);
-            }
-
-            FlashMuzzle();
         }
 
         public void FireAt(Zombie target, int damage)
         {
             Vector3 origin = transform.position + Vector3.up * 1.35f;
             Vector3 path = target.transform.position + Vector3.up * target.scale - origin;
-            BulletPool.Fire(origin, path, 0, path.magnitude);
+            BulletPool.Fire(origin, path, path.magnitude);
             target.Damage(damage);
             FlashMuzzle();
         }

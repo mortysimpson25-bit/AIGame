@@ -3,6 +3,7 @@ using UnityEngine;
 
 namespace ZombieRoad
 {
+    [DefaultExecutionOrder(-50)]
     public class PlayerSquad : MonoBehaviour
     {
         public List<Soldier> soldiers = new List<Soldier>();
@@ -11,29 +12,18 @@ namespace ZombieRoad
         float xTarget;
         // Spawn rải theo frame + pool tái sử dụng để ăn cổng x+ lớn không giật
         int pendingSpawn;
-        // Quân "ảo" từ người 751 trở đi — không spawn hình, bù bằng hỏa lực đạn
+        // Overflow is logical only; every recruit still contributes to volleys.
         int extraVirtual;
         readonly Stack<Soldier> pool = new Stack<Soldier>();
         Coroutine prewarmCo;
         const int SpawnPerFramePooled = 30; // bật lại từ pool: rẻ
         const int SpawnPerFrameFresh = 10;  // Instantiate mới: đắt, làm ít thôi
-        const int PrewarmTarget = 32;
+        const int PrewarmTarget = 18;
 
         const float Spacing = 0.75f;
 
         // Count tính cả quân chờ spawn + quân ảo — số trên HUD và phép tính cổng nhảy ngay
         public int Count { get { return soldiers.Count + pendingSpawn + extraVirtual; } }
-
-        // Đạn khỏe lên thay cho đám quân ảo phía sau (1 hình = tối đa 3 người => x3)
-        public float FirepowerScale
-        {
-            get
-            {
-                int visual = soldiers.Count + pendingSpawn;
-                if (visual <= 0) return 1f;
-                return Mathf.Clamp((float)Count / visual, 1f, 3f);
-            }
-        }
 
         // Chiều sâu đội hình (mét) để camera biết mà zoom lùi
         public float FormationDepth
@@ -51,12 +41,7 @@ namespace ZombieRoad
             get { return Mathf.Min(Mathf.Max(0f, FormationDepth - 6f) * 0.275f, 22f); }
         }
 
-        // Zoom càng xa thì tầm đạn càng dài theo (tính từ đội trưởng)
-        public float CurrentFireRange
-        {
-            get { return GameBalance.FireRange + ZoomExtra * 1.6f; }
-        }
-        public WeaponTier Tier { get { return GameBalance.Tiers[tierIndex]; } }
+        public int VisualTier => GameBalance.VisualTier(GameManager.I.CurrentLevel, tierIndex);
         public float LeaderZ { get { return transform.position.z; } }
 
         // Số cột tối đa của đội hình vừa với lòng đường
@@ -94,13 +79,13 @@ namespace ZombieRoad
 
         System.Collections.IEnumerator Prewarm()
         {
-            while (pool.Count < PrewarmTarget)
+            while (pool.Count + soldiers.Count < PrewarmTarget && GameManager.I.State == GameState.Ready)
             {
                 var gm = GameManager.I;
                 // Chỉ đúc lúc đang đứng chờ, không giành CPU với gameplay
                 if (gm == null || gm.State == GameState.Ready)
                 {
-                    for (int i = 0; i < 8 && pool.Count < PrewarmTarget; i++)
+                    for (int i = 0; i < 3 && pool.Count + soldiers.Count < PrewarmTarget; i++)
                     {
                         var s = Soldier.Create(this, new Vector3(0f, 0f, -3f));
                         s.gameObject.SetActive(false);
@@ -131,7 +116,7 @@ namespace ZombieRoad
                 s = pool.Pop();
                 s.gameObject.SetActive(true);
                 s.transform.localPosition = spawnPos;
-                s.ResetForReuse(tierIndex);
+                s.ResetForReuse(VisualTier);
             }
             else
             {
@@ -148,9 +133,7 @@ namespace ZombieRoad
 
             Vector3 pos = transform.position;
             pos.z = Mathf.Min(gm.Data.length, pos.z + speed * Time.deltaTime);
-            pos.x = Mathf.MoveTowards(pos.x, xTarget, 9f * Time.deltaTime);
-            // Đội trưởng được đi sát mép đường để chọn cổng chính xác
-            pos.x = Mathf.Clamp(pos.x, -GameBalance.RoadHalfWidth + 0.5f, GameBalance.RoadHalfWidth - 0.5f);
+            pos.x = GameBalance.Step(pos.x, xTarget, Time.deltaTime);
             transform.position = pos;
 
             // Đám đông phía sau tự né mép đường: khi đầy chiều ngang thì bám giữa đường,
@@ -200,7 +183,7 @@ namespace ZombieRoad
 
         public void Steer(float deltaX)
         {
-            xTarget = Mathf.Clamp(xTarget + deltaX, -GameBalance.RoadHalfWidth + 0.5f, GameBalance.RoadHalfWidth - 0.5f);
+            xTarget = GameBalance.LaneLimit(xTarget + deltaX);
         }
 
         // Đội trưởng đứng đầu; còn lại xếp hàng ngang, đầy hàng thì dàn tiếp về phía sau
@@ -222,7 +205,6 @@ namespace ZombieRoad
             for (int i = 0; i < soldiers.Count; i++)
             {
                 if (soldiers[i] == null) continue;
-                soldiers[i].canShoot = i < GameBalance.ShooterCap;
                 // Tất cả lính đều chạy animation (animator tự cull khi ngoài màn hình)
                 soldiers[i].SetAnimated(true);
             }
@@ -323,6 +305,7 @@ namespace ZombieRoad
         }
 
         int upgradeCursor = int.MaxValue;
+        int shownCount = -1;
         TextMesh countLabel;
 
         // Số quân lơ lửng trên đầu đội — thấy ngay hiệu ứng mọi loại cổng (kể cả trừ vào quân ảo)
@@ -330,10 +313,18 @@ namespace ZombieRoad
         {
             if (countLabel == null)
             {
-                countLabel = GameAssets.WorldText("", transform, new Vector3(0f, 3.1f, 1.1f), 2.2f, Color.white);
+                countLabel = GameAssets.WorldText("", transform, new Vector3(0f, 3.1f, 1.1f), 1.28f, DawnUI.Paper);
                 countLabel.fontStyle = FontStyle.Bold;
             }
-            countLabel.text = Count.ToString();
+            bool visible = GameManager.I.Data.length - LeaderZ > CampaignFraming.Approach;
+            if (countLabel.gameObject.activeSelf != visible) countLabel.gameObject.SetActive(visible);
+            if (!visible) return;
+            countLabel.transform.localPosition = new Vector3(0f, VisualTier >= 5 ? 5.4f : 3.8f, 1.1f);
+            if (shownCount != Count)
+            {
+                shownCount = Count;
+                countLabel.text = Count.ToString();
+            }
             var cam = Camera.main;
             if (cam != null)
                 countLabel.transform.rotation = Quaternion.LookRotation(countLabel.transform.position - cam.transform.position);
@@ -344,8 +335,6 @@ namespace ZombieRoad
             if (tierIndex >= GameBalance.Tiers.Length - 1) return;
             tierIndex++;
             upgradeCursor = 0; // đổi visual rải frame trong Update, không làm 1 phát cả nghìn lính
-            if (UIManager.I != null)
-                UIManager.I.Toast("Upgrade: " + GameBalance.Tiers[tierIndex].name + "!");
         }
 
         // Hỏa lực đổi NGAY khi nâng cấp (Tier đọc lúc bắn), còn súng trên tay
@@ -358,7 +347,7 @@ namespace ZombieRoad
             {
                 var s = soldiers[i];
                 if (s == null) continue;
-                s.SetTier(tierIndex);
+                s.SetTier(VisualTier);
                 if (i < 25)
                     FX.Puff(s.transform.position + Vector3.up, new Color(1f, 0.85f, 0.2f), 1.5f);
             }

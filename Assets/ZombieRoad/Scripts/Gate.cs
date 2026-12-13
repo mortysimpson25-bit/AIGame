@@ -2,56 +2,64 @@ using UnityEngine;
 
 namespace ZombieRoad
 {
-    public class Gate : MonoBehaviour
+    public sealed class Gate : MonoBehaviour
     {
         public GateInfo info;
         public bool applied;
-
-        static Material postMat;
+        readonly Transform[] leaves = new Transform[2];
+        float age;
+        int selected;
 
         public static Gate Create(GateInfo info, Transform parent)
         {
             var go = new GameObject("Gate_" + info.z.ToString("F0"));
             go.transform.SetParent(parent, false);
-            go.transform.position = new Vector3(0f, 0f, info.z);
-            var g = go.AddComponent<Gate>();
-            g.info = info;
-            g.Build();
-            return g;
+            go.transform.localPosition = new Vector3(0, 0, info.z);
+            var gate = go.AddComponent<Gate>();
+            gate.info = info;
+            gate.BuildPanel(0, info.leftOp, info.leftVal);
+            gate.BuildPanel(1, info.rightOp, info.rightVal);
+            for (int i = -1; i <= 1; i++)
+                GameAssets.Prim(PrimitiveType.Cube, "Post", go.transform, new Vector3(i * 4, 1.25f, .11f),
+                    new Vector3(.15f, 2.5f, .18f), GameAssets.Ink(DawnUI.Navy));
+            return gate;
         }
 
-        void Build()
+        void BuildPanel(int index, GateOp op, float value)
         {
-            if (postMat == null) postMat = GameAssets.Mat(new Color(0.25f, 0.25f, 0.3f));
-            float hw = GameBalance.RoadHalfWidth;
-            BuildPost(new Vector3(-hw, 0f, 0f));
-            BuildPost(new Vector3(0f, 0f, 0f));
-            BuildPost(new Vector3(hw, 0f, 0f));
-            BuildPanel(-hw * 0.5f, info.leftOp, info.leftVal);
-            BuildPanel(hw * 0.5f, info.rightOp, info.rightVal);
+            var leaf = leaves[index] = new GameObject("Lane").transform;
+            leaf.SetParent(transform, false);
+            leaf.localPosition = new Vector3(index == 0 ? -2 : 2, 1.63f, 0);
+            leaf.localRotation = Quaternion.Euler(31, 0, 0);
+            var accent = op == GateOp.Multiply ? DawnUI.Gold : op == GateOp.Add ? DawnUI.Mint : DawnUI.Coral;
+            GameAssets.Prim(PrimitiveType.Cube, "Plate", leaf, Vector3.zero,
+                new Vector3(3.67f, 1.83f, .11f), GameAssets.Ink(DawnUI.Navy));
+            GameAssets.Prim(PrimitiveType.Cube, "Stripe", leaf, new Vector3(0,.85f,-.07f),
+                new Vector3(3.67f, .12f, .08f), GameAssets.Ink(accent));
+            GameAssets.WorldText(Label(op, value), leaf, new Vector3(0,0,-.12f),
+                op == GateOp.Subtract ? .99f : 1.28f, accent);
         }
 
-        void BuildPost(Vector3 pos)
+        public void Pass(bool left)
         {
-            GameAssets.Prim(PrimitiveType.Cylinder, "Post", transform, pos + Vector3.up * 1.4f, new Vector3(0.22f, 1.4f, 0.22f), postMat);
+            applied = true;
+            selected = left ? 0 : 1;
+            age = 0;
+            if (Preferences.ReducedMotion) gameObject.SetActive(false);
         }
 
-        void BuildPanel(float x, GateOp op, float val)
+        void LateUpdate()
         {
-            Color c;
-            if (op == GateOp.Multiply) c = new Color(0.15f, 0.25f, 0.95f);
-            else if (op == GateOp.Add) c = new Color(0.95f, 0.12f, 0.15f);
-            else if (op == GateOp.Minus) c = new Color(0.45f, 0.1f, 0.1f);
-            else if (op == GateOp.Divide) c = new Color(0.3f, 0.12f, 0.38f); // ×− tím sẫm
-            else c = new Color(0.22f, 0.22f, 0.22f); // -% xám đen
-
-            var mat = GameAssets.Mat(c, true);
-            float w = GameBalance.RoadHalfWidth - 0.5f;
-            GameAssets.Prim(PrimitiveType.Cube, "Panel", transform, new Vector3(x, 1.3f, 0f), new Vector3(w, 1.6f, 0.12f), mat);
-
-            string label = Label(op, val);
-            var tm = GameAssets.WorldText(label, transform, new Vector3(x, 1.35f, -0.12f), 1.3f, Color.white);
-            tm.transform.localRotation = Quaternion.identity;
+            if (!applied) return;
+            age += Time.deltaTime;
+            float t = Mathf.Clamp01(age / .26f);
+            for (int i = 0; i < 2; i++)
+            {
+                float sign = i == 0 ? -1 : 1;
+                leaves[i].localPosition = new Vector3(sign * (2 + t * 1.1f), 1.63f + (selected == i ? t : -t), 0);
+                leaves[i].localScale = Vector3.one * (1 - t * t);
+            }
+            if (t >= 1) gameObject.SetActive(false);
         }
 
         public static string Label(GateOp op, float val)

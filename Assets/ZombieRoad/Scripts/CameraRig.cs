@@ -5,16 +5,14 @@ namespace ZombieRoad
     public class CameraRig : MonoBehaviour
     {
         public Transform target;
-        // Chỉnh cho màn hình dọc: cao hơn, gần hơn, FOV rộng hơn
-        static readonly Vector3 Offset = new Vector3(0f, 14f, -10f);
-
+        Camera view;
         static CameraRig instance;
         float shakeLeft;
         float shakeAmp;
 
         public static void Shake(float amplitude, float duration)
         {
-            if (instance == null) return;
+            if (instance == null || Preferences.ReducedMotion) return;
             instance.shakeAmp = amplitude;
             instance.shakeLeft = duration;
         }
@@ -33,8 +31,8 @@ namespace ZombieRoad
             if (rig == null) rig = cam.gameObject.AddComponent<CameraRig>();
             instance = rig;
             rig.target = target;
-            cam.transform.rotation = Quaternion.Euler(50f, 0f, 0f);
-            cam.fieldOfView = 62f;
+            rig.view = cam;
+            rig.Frame();
             cam.backgroundColor = new Color(0.65f, 0.75f, 0.85f);
             SetupSky(cam);
             rig.Snap();
@@ -48,7 +46,19 @@ namespace ZombieRoad
             var gm = GameManager.I;
             if (gm != null && gm.Squad != null)
                 extra = gm.Squad.ZoomExtra;
-            return Offset + new Vector3(0f, extra * 0.9f, -extra * 0.7f);
+            return new Vector3(0, CampaignFraming.Height + extra * .9f,
+                -CampaignFraming.Trail(Preferences.ReducedMotion) - extra * .7f);
+        }
+
+        void Frame()
+        {
+            var game = GameManager.I;
+            if (view == null || game == null || game.Data == null) return;
+            float remaining = game.Data.length - target.position.z;
+            bool reduced = Preferences.ReducedMotion;
+            float field = CampaignFraming.Field(view.aspect, remaining, reduced);
+            if (!Mathf.Approximately(field, view.fieldOfView)) view.fieldOfView = field;
+            transform.rotation = Quaternion.Euler(CampaignFraming.Pitch(remaining, reduced), 0, 0);
         }
 
         // Nền trời: quad lớn gắn vào camera ở khoảng cách xa
@@ -77,7 +87,9 @@ namespace ZombieRoad
         {
             if (target == null) return;
             Vector3 t = target.position;
-            t.x *= 0.4f;
+            t.x *= .2f;
+            Frame();
+            shakeLeft = 0;
             transform.position = t + DynamicOffset();
         }
 
@@ -85,10 +97,12 @@ namespace ZombieRoad
         {
             if (target == null) return;
             Vector3 t = target.position;
-            t.x *= 0.4f;
+            t.x *= .2f;
             Vector3 want = t + DynamicOffset();
-            Vector3 pos = Vector3.Lerp(transform.position, want, 3f * Time.deltaTime);
-            if (shakeLeft > 0f)
+            if (Time.timeScale == 0) return;
+            Frame();
+            Vector3 pos = Vector3.Lerp(transform.position, want, 1 - Mathf.Exp(-6f * Time.deltaTime));
+            if (shakeLeft > 0f && !Preferences.ReducedMotion)
             {
                 shakeLeft -= Time.deltaTime;
                 pos += Random.insideUnitSphere * shakeAmp * Mathf.Clamp01(shakeLeft * 3f);

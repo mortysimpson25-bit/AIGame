@@ -6,16 +6,14 @@ namespace ZombieRoad
     public class Bullet : MonoBehaviour
     {
         Vector3 dir;
-        float damage;
         float life;
         public TrailRenderer trail;
         const float Speed = 32f;
 
-        public void Launch(Vector3 pos, Vector3 d, float dmg, float range)
+        public void Launch(Vector3 pos, Vector3 d, float range)
         {
             transform.position = pos;
             dir = d.normalized;
-            damage = dmg;
             // Mỗi viên có tầm bay riêng (hàng sau bay xa hơn để chết cùng vạch với hàng trước)
             life = Mathf.Max(0.1f, range) / Speed;
             gameObject.SetActive(true);
@@ -24,28 +22,10 @@ namespace ZombieRoad
 
         void Update()
         {
-            transform.position += dir * Speed * Time.deltaTime;
+            transform.position += dir * Speed * Mathf.Min(Time.deltaTime, life);
             life -= Time.deltaTime;
             if (life <= 0f) { BulletPool.Recycle(this); return; }
 
-            Vector3 p = transform.position;
-
-            // Aimed salvos resolve on firing. Their tracers must not also hit a crate.
-            if (damage == 0f) return;
-
-            var crates = Crate.All;
-            for (int i = 0; i < crates.Count; i++)
-            {
-                var c = crates[i];
-                if (c == null || c.Destroyed) continue;
-                Vector3 cp = c.transform.position;
-                if (Mathf.Abs(cp.x - p.x) < 1.1f && Mathf.Abs(cp.z - p.z) < 1.1f && p.y < 2.5f)
-                {
-                    c.Damage(damage);
-                    BulletPool.Recycle(this);
-                    return;
-                }
-            }
         }
     }
 
@@ -70,7 +50,7 @@ namespace ZombieRoad
             }
         }
 
-        public static void Fire(Vector3 pos, Vector3 dir, float dmg, float range)
+        public static void Fire(Vector3 pos, Vector3 dir, float range)
         {
             Bullet b = null;
             while (pool.Count > 0 && b == null) b = pool.Pop();
@@ -93,7 +73,7 @@ namespace ZombieRoad
                 tr.startWidth = 0.2f;
                 tr.endWidth = 0.02f;
                 tr.minVertexDistance = 0.25f;
-                tr.material = GameAssets.FxAdditive;
+                tr.sharedMaterial = GameAssets.FxAdditive;
                 var grad = new Gradient();
                 grad.SetKeys(
                     new[] { new GradientColorKey(new Color(1f, 0.95f, 0.55f), 0f), new GradientColorKey(new Color(1f, 0.5f, 0.1f), 1f) },
@@ -101,7 +81,7 @@ namespace ZombieRoad
                 tr.colorGradient = grad;
                 b.trail = tr;
             }
-            b.Launch(pos, dir, dmg, range);
+            b.Launch(pos, dir, range);
             active.Add(b);
         }
 

@@ -1,73 +1,113 @@
-using System.Collections;
 using UnityEngine;
 
 namespace ZombieRoad
 {
-    public class FX : MonoBehaviour
+    // Fixed presentation budget. Never create a new material or coroutine for each particle.
+    public sealed class FX : MonoBehaviour
     {
-        static FX _i;
-        static FX I
+        const int Capacity = 56;
+        struct Spark
+        {
+            public Transform node;
+            public MeshRenderer renderer;
+            public Vector3 start, velocity;
+            public float age, duration, size;
+        }
+        readonly Spark[] sparks = new Spark[Capacity];
+        static FX instance;
+        int next;
+        TextMesh delta;
+        Vector3 origin;
+        float elapsed = 1;
+
+        static FX Active
         {
             get
             {
-                if (_i == null)
-                {
-                    var go = new GameObject("FX");
-                    DontDestroyOnLoad(go);
-                    _i = go.AddComponent<FX>();
-                }
-                return _i;
+                if (instance == null) instance = new GameObject("Dawn FX").AddComponent<FX>();
+                return instance;
             }
+        }
+
+        public static void ResetAll()
+        {
+            if (instance == null) return;
+            for (int i = 0; i < Capacity; i++)
+                if (instance.sparks[i].node != null) instance.sparks[i].node.gameObject.SetActive(false);
+            if (instance.delta != null) instance.delta.gameObject.SetActive(false);
+            instance.elapsed = 1;
         }
 
         public static void Puff(Vector3 pos, Color color, float size)
         {
-            I.StartCoroutine(I.PuffRoutine(pos, color, size, 0.3f));
+            if (!Preferences.ReducedMotion)
+                Active.Add(pos, color, new Vector3(.31f,.9f,.04f), size * .26f, .34f);
         }
 
-        public static void Explosion(Vector3 pos, float radius)
+        public static void Burst(Vector3 pos, Color color, float radius)
         {
-            I.StartCoroutine(I.PuffRoutine(pos, new Color(1f, 0.55f, 0.1f), radius * 2f, 0.4f));
+            if (Preferences.ReducedMotion) return;
+            for (int i = 0; i < 16; i++)
+            {
+                float angle = i * (Mathf.PI / 8);
+                var velocity = new Vector3(Mathf.Cos(angle), .75f + .28f * (i % 3), Mathf.Sin(angle));
+                Active.Add(pos, i % 4 == 0 ? (Color)DawnUI.Paper : color,
+                    velocity * radius * 2.18f, .125f + (i % 3) * .058f, .51f + (i % 4) * .062f);
+            }
+        }
+
+        void Add(Vector3 pos, Color color, Vector3 velocity, float size, float duration)
+        {
+            ref var spark = ref sparks[next];
+            next = (next + 1) % Capacity;
+            var mat = GameAssets.Ink(color);
+            if (spark.node == null)
+            {
+                var box = GameAssets.Prim(PrimitiveType.Cube, "Glint", transform, pos, Vector3.one * size, mat);
+                spark.node = box.transform;
+                spark.renderer = box.GetComponent<MeshRenderer>();
+            }
+            spark.renderer.sharedMaterial = mat;
+            spark.node.position = spark.start = pos;
+            spark.velocity = velocity;
+            spark.age = 0;
+            spark.size = size;
+            spark.duration = duration;
+            spark.node.localScale = Vector3.one * size;
+            spark.node.gameObject.SetActive(true);
         }
 
         public static void FloatText(Vector3 pos, string text, Color color)
         {
-            I.StartCoroutine(I.FloatTextRoutine(pos, text, color));
+            var fx = Active;
+            if (fx.delta == null) fx.delta = GameAssets.WorldText(text, fx.transform, pos, 1.45f, color);
+            fx.origin = pos + Vector3.up * 2.3f;
+            fx.elapsed = 0;
+            fx.delta.gameObject.SetActive(true);
+            fx.delta.transform.position = fx.origin;
+            fx.delta.text = text;
+            fx.delta.color = color;
         }
 
-        IEnumerator PuffRoutine(Vector3 pos, Color color, float size, float dur)
+        void LateUpdate()
         {
-            var mat = GameAssets.Mat(color, true);
-            var go = GameAssets.Prim(PrimitiveType.Sphere, "Puff", null, Vector3.zero, Vector3.one * 0.1f, mat);
-            go.transform.position = pos;
-            float t = 0f;
-            while (t < dur)
+            for (int i = 0; i < Capacity; i++)
             {
-                t += Time.deltaTime;
-                float k = t / dur;
-                go.transform.localScale = Vector3.one * Mathf.Lerp(0.2f, size, Mathf.Sqrt(k));
-                yield return null;
+                ref var s = ref sparks[i];
+                if (s.node == null || !s.node.gameObject.activeSelf) continue;
+                s.age += Time.deltaTime;
+                float k = s.age / s.duration;
+                if (k >= 1) { s.node.gameObject.SetActive(false); continue; }
+                s.node.position = s.start + s.velocity * s.age + Vector3.down * (5.6f * s.age * s.age);
+                s.node.localRotation = Quaternion.Euler(k * 245, i * 13, k * 304);
+                s.node.localScale = new Vector3(1,1.7f,1) * ((1 - k*k) * s.size);
             }
-            Destroy(go);
-            Destroy(mat);
-        }
-
-        IEnumerator FloatTextRoutine(Vector3 pos, string text, Color color)
-        {
-            var go = new GameObject("FloatText");
-            go.transform.position = pos;
-            var tm = GameAssets.WorldText(text, go.transform, Vector3.zero, 1.6f, color);
+            if (elapsed >= 1 || delta == null) return;
+            elapsed += Time.deltaTime * 1.32f;
+            delta.transform.position = origin + Vector3.up * (Preferences.ReducedMotion ? 0 : elapsed * 1.35f);
             var cam = Camera.main;
-            float t = 0f;
-            while (t < 1f)
-            {
-                t += Time.deltaTime;
-                go.transform.position = pos + Vector3.up * (2f + t * 2.5f);
-                if (cam != null)
-                    go.transform.rotation = Quaternion.LookRotation(go.transform.position - cam.transform.position);
-                yield return null;
-            }
-            Destroy(go);
+            if (cam != null) delta.transform.rotation = cam.transform.rotation;
+            if (elapsed >= 1) delta.gameObject.SetActive(false);
         }
     }
 }
